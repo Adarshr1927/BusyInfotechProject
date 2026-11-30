@@ -1,15 +1,19 @@
 import path from "node:path";
 import { Pool } from "pg";
 import { drizzle as drizzlePg, type NodePgDatabase } from "drizzle-orm/node-postgres";
-import { PGlite } from "@electric-sql/pglite";
-import { drizzle as drizzlePglite, type PgliteDatabase } from "drizzle-orm/pglite";
+import type { PgliteDatabase } from "drizzle-orm/pglite";
 import * as schema from "./schema";
 
 export type AppDatabase = NodePgDatabase<typeof schema> | PgliteDatabase<typeof schema>;
 
+type PgliteClient = {
+  exec: (sql: string) => Promise<unknown>;
+  close: () => Promise<void>;
+};
+
 type DbState = {
-  db: AppDatabase;
-  pglite?: PGlite;
+  db?: AppDatabase;
+  pglite?: PgliteClient;
   pool?: Pool;
   initialized: boolean;
   initPromise?: Promise<void>;
@@ -19,31 +23,28 @@ declare global {
   var __grantReviewDbState: DbState | undefined;
 }
 
-function createDbState(): DbState {
-  const databaseUrl = process.env.DATABASE_URL?.trim();
-
-  if (databaseUrl) {
-    const pool = new Pool({
-      connectionString: databaseUrl,
-      max: 10,
-      ssl:
-        databaseUrl.includes("localhost") || databaseUrl.includes("127.0.0.1")
-          ? undefined
-          : { rejectUnauthorized: false },
-    });
-    const db = drizzlePg(pool, { schema });
-    return { db, pool, initialized: false };
+function getSslConfig(databaseUrl: string): { rejectUnauthorized: false } | undefined {
+  try {
+    const parsed = new URL(databaseUrl);
+    const host = parsed.hostname;
+    const sslMode = parsed.searchParams.get("sslmode");
+    if (sslMode === "disable") return undefined;
+    if (sslMode === "require" || sslMode === "verify-full" || sslMode === "verify-ca") {
+      return { rejectUnauthorized: false };
+    }
+    // Localhost and Render internal hostnames (e.g. dpg-xxxx-a without dots) do not use TLS.
+    if (host === "localhost" || host === "127.0.0.1" || !host.includes(".")) {
+      return undefined;
+    }
+    return { rejectUnauthorized: false };
+  } catch {
+    return undefined;
   }
-
-  const dataDir = process.env.PGLITE_DATA_DIR?.trim() || path.join(process.cwd(), ".pglite");
-  const pglite = dataDir === "memory://" ? new PGlite() : new PGlite(dataDir);
-  const db = drizzlePglite(pglite, { schema });
-  return { db, pglite, initialized: false };
 }
 
 function getState(): DbState {
   if (!globalThis.__grantReviewDbState) {
-    globalThis.__grantReviewDbState = createDbState();
+    globalThis.__grantReviewDbState = { initialized: false };
   }
   return globalThis.__grantReviewDbState;
 }
@@ -185,15 +186,32 @@ END $$;
 
 export async function ensureSchema(): Promise<AppDatabase> {
   const state = getState();
-  if (state.initialized) {
+  if (state.initialized && state.db) {
     return state.db;
   }
   if (!state.initPromise) {
     state.initPromise = (async () => {
-      if (state.pglite) {
-        await state.pglite.exec(SCHEMA_SQL);
-      } else if (state.pool) {
-        await state.pool.query(SCHEMA_SQL);
+      const databaseUrl = process.env.DATABASE_URL?.trim();
+      if (databaseUrl) {
+        const pool = new Pool({
+          connectionString: databaseUrl,
+          max: 10,
+          ssl: getSslConfig(databaseUrl),
+        });
+        state.pool = pool;
+        state.db = drizzlePg(pool, { schema });
+        await pool.query(SCHEMA_SQL);
+      } else {
+        const [{ PGlite }, { drizzle: drizzlePglite }] = await Promise.all([
+          import("@electric-sql/pglite"),
+          import("drizzle-orm/pglite"),
+        ]);
+        const dataDir =
+          process.env.PGLITE_DATA_DIR?.trim() || path.join(process.cwd(), ".pglite");
+        const pglite = dataDir === "memory://" ? new PGlite() : new PGlite(dataDir);
+        state.pglite = pglite;
+        state.db = drizzlePglite(pglite, { schema });
+        await pglite.exec(SCHEMA_SQL);
       }
       state.initialized = true;
     })().catch((err) => {
@@ -202,7 +220,7 @@ export async function ensureSchema(): Promise<AppDatabase> {
     });
   }
   await state.initPromise;
-  return state.db;
+  return state.db!;
 }
 
 export async function getDb(): Promise<AppDatabase> {

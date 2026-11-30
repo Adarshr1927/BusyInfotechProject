@@ -3,13 +3,12 @@
 ## Links
 
 - **GitHub repository:** https://github.com/Adarshr1927/BusyInfotechProject
-- **Live application:** Not yet deployed to a public host (no external Vercel/Render/Supabase credentials were provisioned in this local environment). Includes `render.yaml` and zero-config database bootstrap + auto-seeding so deploying to Render or Vercel + Neon/Supabase Postgres requires only setting `DATABASE_URL` and `JWT_SECRET`.
+- **Live application:** https://busyinfotechproject.onrender.com
 
 ## Notes for the reviewer
 
-- **Zero-config local startup:** If `DATABASE_URL` is omitted locally, the app automatically initializes an embedded PostgreSQL database via `@electric-sql/pglite` in `.pglite/` and seeds realistic demo data on first request (`npm install && npm run dev` or `npm run build && npm run start`).
-- **Deploying to free tiers:** Connect the repository on Render (using `render.yaml`) or Vercel, provision a free PostgreSQL database (Supabase or Neon), set `DATABASE_URL` and `JWT_SECRET`, and the app will automatically create tables, triggers, and seed demo records on its first request.
-- **Note on hosting:** No free-tier host account was logged in from this machine, so no live URL is claimed here. All 10 goals were verified locally via Vitest PostgreSQL integration tests, TypeScript checks, Next.js production build, and live `next start` HTTP smoke checks.
+- **Free-tier cold start:** Hosted on Render's free tier, which sleeps after 15 minutes of inactivity. The first request after an idle period can take 30–60 seconds while the container wakes up.
+- **Database:** Connected to managed PostgreSQL via `DATABASE_URL` in production (auto-creating tables, triggers, and seeding demo data on first request). Locally, if `DATABASE_URL` is omitted, the app falls back to embedded `@electric-sql/pglite` at `.pglite/`.
 
 ## Demo credentials
 
