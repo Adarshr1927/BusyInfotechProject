@@ -1,10 +1,17 @@
-export default function HomePage() {
+import { redirect } from "next/navigation";
+import { getSessionUser } from "@/lib/auth";
+import { AppShell } from "@/components/AppShell";
+import { DashboardClient } from "@/components/DashboardClient";
+
+export default async function HomePage() {
+  const user = await getSessionUser();
+  if (!user) {
+    redirect("/login");
+  }
+
   return (
-    <main className="min-h-screen flex items-center justify-center p-8">
-      <div className="max-w-lg text-center space-y-2">
-        <h1 className="text-2xl font-semibold">Grant Application Review System</h1>
-        <p className="text-stone-600">Scaffold initialized. Building database and domain layer next.</p>
-      </div>
-    </main>
+    <AppShell user={user}>
+      <DashboardClient user={user} />
+    </AppShell>
   );
 }
