@@ -1,27 +1,27 @@
 # Plan
 
 ## How the work is broken into sessions
-I split the build into vertical milestones, committing and pushing to GitHub after each verified milestone:
+I split the build into 8 vertical milestones, committing and pushing to GitHub after each verified milestone:
 
-1. **Session 1 — Scaffold & tooling:** Move starter files to repository root, initialize Next.js (App Router, TypeScript, Tailwind CSS), Drizzle ORM (`pg` + `@electric-sql/pglite`), `bcryptjs`, `jose`, and Vitest.
-2. **Session 2 — Database schema & seed data:** Define relational PostgreSQL schema, database-level constraints (`CHECK`, `UNIQUE`, foreign keys, append-only `BEFORE UPDATE OR DELETE` trigger on `timeline_events`), and deterministic demo seed data.
-3. **Session 3 — Auth, RBAC & core domain rules:** Implement JWT session cookies, server-side role guards (`PROGRAM_OFFICER` vs `REVIEWER`), status lifecycle state machine, conflict-of-interest enforcement, and the 5-active-assignment cap.
-4. **Session 4 — Core APIs:** Applications CRUD + archive/restore + server-side search/filter/sort/pagination, reviewer assignments & due-date management, draft/finalized reviews, and conflicts of interest.
-5. **Session 5 — Bulk operations, analytics & alerts:** Bulk round assignment with per-assignment refusal reporting, RFC 4180 CSV export broken out by criterion, dashboard metrics + 8-week chart, and overdue alert dismissal + reappearance logic.
-6. **Session 6 — Frontend shell, alerts & dashboard:** Login screen, role-aware navigation with overdue alerts badge, alerts drawer/page, and dashboard view.
-7. **Session 7 — Applications, detail & bulk UI:** Applications directory with server-driven query state, application detail page (metadata, lifecycle controls, assignments, review scoring, COI declaration, immutable timeline), and bulk operations page.
-8. **Session 8 — Verification & documentation:** End-to-end live verification against all 10 goals, complete documentation under `docs/` and `SUBMISSION.md`, and final build/test run.
+1. **Milestone 1 — Starter setup & scaffold:** Moved assignment starter files to repository root, scaffolded Next.js 15 + TypeScript + Tailwind CSS + Drizzle ORM (`pg` + `@electric-sql/pglite`) + `bcryptjs` + `jose` + Vitest.
+2. **Milestone 2 — Database schema & seed data:** Implemented relational PostgreSQL schema (`src/db/schema.ts`), idempotent DDL + immutability triggers (`src/db/index.ts`), and realistic demo seed (`src/db/seed.ts`).
+3. **Milestone 3 — Auth, RBAC & core domain rules:** Implemented JWT HttpOnly cookie auth, server-side `requireAuth`, decimal parsing, status lifecycle state machine, COI blocking, 5-active-assignment limit with `SELECT ... FOR UPDATE`, and integration tests.
+4. **Milestone 4 — Core CRUD & review APIs:** Built applications CRUD, archive/restore, server-side search/filter/sort/pagination, assignment management, draft/completed reviews, COI declaration, and timeline comments + integration tests.
+5. **Milestone 5 — Bulk ops, CSV, dashboard & alerts APIs:** Built transactional savepoint bulk assignment with per-pair reports, RFC 4180 CSV export broken out by criterion, dashboard metrics + 8-week chart, and overdue alert dismissal/reappearance + integration tests.
+6. **Milestone 6 — Frontend shell, alerts & dashboard:** Built `/login` (with demo credential shortcuts), `AppShell` with live overdue alerts badge, `/alerts`, and `/`.
+7. **Milestone 7 — Applications, detail & bulk UI:** Built `/applications` (server-driven search/filter/sort/pagination + create modal), `/applications/[id]` (lifecycle controls, assignments, due dates, 1–5 review scoring, COI declaration, immutable timeline), and `/bulk` (bulk assign report + CSV download).
+8. **Milestone 8 — Verification & documentation:** Ran full Vitest suite, `tsc --noEmit`, production `next build`, live HTTP end-to-end verification, and finalized all documentation.
 
 ## Build order and rationale
-I built **database schema + domain rules + API tests first** before building the React UI. Because the brief enforces strict server-side invariants (role isolation, 5-assignment limit, conflict blocking, irreversible review completion, immutable timeline, status state machine, and alert reappearance), proving those invariants with integration tests early avoids discovering broken assumptions late in UI development.
+I built **schema -> domain invariants -> API tests -> UI** rather than UI-first. Because the assignment relies heavily on server-enforced constraints (RBAC isolation, 5-assignment limit, COI blocking, irreversible completed reviews, immutable timeline, status state machine, and alert reappearance), proving those invariants with automated PostgreSQL integration tests first prevented rework once the React pages were built.
 
 ## Estimates vs. actuals
-*(Updated as milestones complete)*
-- Milestone 1 (Scaffold): Estimated ~0.5h — in progress.
-- Milestone 2 (Schema & Seed): Estimated ~1.5h — pending.
-- Milestone 3–5 (Domain & APIs + Tests): Estimated ~4.5h — pending.
-- Milestone 6–7 (UI): Estimated ~4.0h — pending.
-- Milestone 8 (E2E Verification, Deploy & Docs): Estimated ~1.5h — pending.
+- Milestone 1 (Scaffold): Estimated ~0.5h — Actual ~0.5h.
+- Milestone 2 (Schema & Seed): Estimated ~1.5h — Actual ~1.0h.
+- Milestones 3–5 (Domain, APIs & Integration Tests): Estimated ~4.5h — Actual ~3.0h.
+- Milestones 6–7 (Frontend UI & Build): Estimated ~4.0h — Actual ~3.0h.
+- Milestone 8 (Live E2E Verification & Docs): Estimated ~1.5h — Actual ~1.0h.
+- Total: ~8.5 hours.
 
 ## What was cut when running short
-*(To be updated at completion — currently targeting all 10 core goals cleanly before considering any stretch goals.)*
+All 10 required goals were implemented and verified end-to-end. Optional stretch ideas (applicant-facing portal, configurable per-round rubrics, automated email notifications) were intentionally left out to keep the core workflow thorough, clean, and well-tested.
