@@ -8,7 +8,7 @@
 ## Notes for the reviewer
 
 - **Free-tier cold start:** Hosted on Render's free tier, which sleeps after 15 minutes of inactivity. The first request after an idle period can take 30–60 seconds while the container wakes up.
-- **Database:** Connected to managed PostgreSQL via `DATABASE_URL` in production (auto-creating tables, triggers, and seeding demo data on first request). Locally, if `DATABASE_URL` is omitted, the app falls back to embedded `@electric-sql/pglite` at `.pglite/`.
+- **Tech stack:** MERN (**MongoDB** + **Express 5** + **React 19 / Vite** + **Node.js**, TypeScript). Express serves both `/api/*` and the compiled React SPA (`dist/client`) from a single Render Web Service, backed by MongoDB via `MONGODB_URI` (auto-seeding realistic demo data on startup if the `users` collection is empty).
 
 ## Demo credentials
 
@@ -25,37 +25,37 @@
 
 | Layer | What you used | Why |
 |-------|---------------|-----|
-| Frontend | Next.js 15 (App Router), React 19, TypeScript, Tailwind CSS v4 | Single full-stack codebase with Server Component auth checks and fast UI iteration |
-| Backend | Next.js Route Handlers (`src/app/api/**`), Zod, `jose` (JWT cookies), `bcryptjs` | Strictly server-enforced RBAC, transactional invariants, and zero-CORS session auth |
-| Database | PostgreSQL via Drizzle ORM (`pg` in production, `@electric-sql/pglite` locally) | Real `NUMERIC(12,2)` decimals, `CHECK` constraints, `FOR UPDATE` locking, and append-only triggers |
-| Hosting | Ready for Render (`render.yaml`) + Supabase / Neon free Postgres | Free-tier friendly single Node service with automatic schema & seed bootstrap |
+| Frontend | React 19, Vite, React Router, Tailwind CSS v4, TypeScript | Fast SPA navigation with clean client views while keeping all business logic on the Express server |
+| Backend | Node.js, Express 5, Zod, `jsonwebtoken` (HttpOnly cookies), `bcryptjs` | Strictly server-enforced RBAC, transactional/atomic invariants, and single-origin SPA serving |
+| Database | MongoDB + Mongoose (`Decimal128`, atomic slot guards, pre-hooks) | Exact `Decimal128` amounts, single-document atomic 5-assignment limit, and append-only timeline hooks |
+| Hosting | Render Free Web Service (`render.yaml`) + MongoDB Atlas (`MONGODB_URI`) | Single free-tier Node deployment serving both React UI and Express API |
 
 ## Goal checklist
 
 | # | Goal | Status | Notes |
 |---|------|--------|-------|
-| 1 | Accounts & role-based access | Done | Email/password login (`bcryptjs`), HttpOnly JWT cookies (`jose`), server-enforced `PROGRAM_OFFICER` vs `REVIEWER` guards (`401`/`403`) |
-| 2 | Grant applications CRUD & archive | Done | Exact `NUMERIC(12,2)` amounts, edit modal, archive/restore preserving review history |
-| 3 | Review scores (1–5, draft/lock, COI) | Done | Impact, Feasibility, Budget Justification + comments; draft/complete with DB trigger locking completed reviews; COI declaration |
+| 1 | Accounts & role-based access | Done | Email/password login (`bcryptjs`), HttpOnly JWT cookies (`jsonwebtoken`), server-enforced `PROGRAM_OFFICER` vs `REVIEWER` guards (`401`/`403`) |
+| 2 | Grant applications CRUD & archive | Done | Exact `Decimal128` amounts, edit modal, archive/restore preserving review history |
+| 3 | Review scores (1–5, draft/lock, COI) | Done | Impact, Feasibility, Budget Justification + comments; draft/complete with Mongoose hooks locking completed reviews; COI declaration |
 | 4 | Status lifecycle | Done | Enforced `SUBMITTED -> ASSIGNED -> UNDER_REVIEW -> DECIDED`; requires >= 3 completed reviews for `DECIDED`; rejects illegal moves |
-| 5 | Reviewer assignment & 5-slot cap | Done | Row-locked (`FOR UPDATE`) 5-active-assignment limit, COI rejection, due date editing, incomplete removal, reviewer list |
-| 6 | Server-side search, filter, sort, pagination | Done | SQL `ILIKE`, round/status/owner/overdue/archived filters, `ORDER BY`, `LIMIT`/`OFFSET`, total match count |
-| 7 | Bulk round assignment & CSV export | Done | Savepoint-isolated bulk assign returning per-pair Succeeded/Refused report + RFC 4180 CSV export broken out by criterion |
-| 8 | Dashboard | Done | Open apps, overdue reviews, ready for decision, exact monthly amount requested, status/round breakdowns, 8-week decided chart |
-| 9 | Immutable timeline history | Done | Append-only `timeline_events` with PostgreSQL `BEFORE UPDATE OR DELETE` trigger and PO/Reviewer comment posting |
-| 10 | Overdue review alerts | Done | PO nav badge + alerts page with dismiss; tracks `dismissed_for_due_date` so alert returns if due date changes and passes again |
+| 5 | Reviewer assignment & 5-slot cap | Done | Atomic `findOneAndUpdate` 5-active-assignment limit, COI rejection, due date editing, incomplete removal, reviewer list |
+| 6 | Server-side search, filter, sort, pagination | Done | MongoDB aggregation pipeline with regex search, round/status/owner/overdue/archived filters, sorting, `$facet` pagination & total count |
+| 7 | Bulk round assignment & CSV export | Done | Bulk round assignment returning per-pair Succeeded/Refused report + RFC 4180 CSV export broken out by criterion |
+| 8 | Dashboard | Done | Open apps, overdue reviews, ready for decision, exact `BigInt`-cent monthly amount requested, status/round breakdowns, 8-week decided chart |
+| 9 | Immutable timeline history | Done | Append-only `TimelineEvent` with Mongoose update/delete/resave pre-hooks and PO/Reviewer comment posting |
+| 10 | Overdue review alerts | Done | PO nav badge + alerts view with dismiss; tracks `dismissedForDueDate` so alert returns if due date changes and passes again |
 
 ## How much time did you actually spend?
 
-Approximately 8.5 hours across 8 incremental milestones (schema & triggers, domain logic & integration tests, UI pages, live smoke checks, and documentation).
+Approximately 11 hours total (including initial prototype, Render deployment debugging, and migrating cleanly to the MERN stack).
 
 ## What would you do next, with another 12 hours?
 
-1. Deploy the production build to Render + Neon/Supabase and run Playwright E2E browser tests against the live URL.
-2. Add `pg_trgm` GIN indexes and cursor pagination for larger multi-year archives, plus proper Drizzle SQL migration files (`drizzle-kit`) for schema evolution.
-3. Implement email notifications on assignment/decision and reviewer calibration analytics (stretch ideas).
+1. Add MongoDB Atlas Search / text indexes for faster full-text search at 100x scale and cursor-based pagination.
+2. Add Playwright E2E browser tests running against the live Express + React bundle and MongoDB Atlas.
+3. Implement email notifications on reviewer assignment and funding decisions (stretch idea).
 
 ## What are you least happy with in this codebase, and why?
 
-1. **DDL bootstrap inside `ensureSchema()`:** Running `CREATE TABLE IF NOT EXISTS` at runtime makes zero-config setup and testing effortless, but for long-lived production databases I would replace it with versioned `drizzle-kit` migrations run in CI/CD.
-2. **Synchronous bulk assignment loop:** Executing per-pair savepoints inside one HTTP request works well for typical rounds (hundreds of applications), but at 10x–100x scale it should move to a background job queue with progress polling.
+1. **Regex search in `GET /api/applications`:** Case-insensitive regex filters work cleanly for hundreds of applications per round, but would need MongoDB Atlas Search or normalized prefix indexes at 100x scale.
+2. **Synchronous bulk assignment loop:** Running sequential `assignReviewer` awaits inside one HTTP request works well for typical funding rounds, but would need a background job queue for rounds with thousands of applications.
