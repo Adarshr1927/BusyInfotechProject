@@ -72,7 +72,7 @@ describe("Authentication, RBAC, DB triggers, and core domain rules", () => {
     expect(marcus.activeAssignments).toBe(5);
 
     // Logout clears cookie
-    const logoutRes = await logoutPost();
+    const logoutRes = await logoutPost(new Request("http://localhost/api/auth/logout", { method: "POST" }));
     expect(logoutRes.headers.get("set-cookie")).toContain("Max-Age=0");
   });
 

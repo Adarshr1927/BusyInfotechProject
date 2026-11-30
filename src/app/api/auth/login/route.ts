@@ -23,7 +23,7 @@ export async function POST(request: Request) {
 
     const token = await signSessionToken(user);
     const response = NextResponse.json({ user });
-    setSessionCookie(response, token);
+    setSessionCookie(response, token, request);
     return response;
   } catch (err) {
     return handleApiError(err);
