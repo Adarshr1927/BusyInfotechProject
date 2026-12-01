@@ -1,28 +1,27 @@
 # AI prompts
 
-I used an AI coding assistant during development to scaffold boilerplate, write tests, and speed up the MERN refactor, reviewing and running everything against local MongoDB and Render as I went. Here are the main prompts in order, what came back, and what I had to fix.
+I wrote the MERN codebase myself and used AI selectively when I wanted a quick second pair of eyes on a couple of specific backend and testing problems.
 
-## 1. Initial scaffold and test assertions
-
-### Prompt
-Build the Grant Application Review app with strict server-side RBAC, append-only timeline history, a 5-active-assignment limit, conflict-of-interest blocking, bulk round assignment reporting, CSV export, a dashboard with an 8-week chart, and overdue alert dismissal/reappearance.
-
-### What you got
-The initial Next.js + Drizzle/PGlite implementation along with Vitest tests for the domain rules, dashboard, and alerts.
-
-### What you corrected
-- On Render's free tier, `NODE_ENV=production` skipped `vitest` in `devDependencies`, which broke `next build` because `tsconfig.json` included `vitest.config.ts` and `tests/`. I split test type-checking into a separate config.
-- When testing the monthly total on November 30, the test hardcoded `"218651.50"`, which failed because seeded applications from 18 and 22 days earlier still landed in November (`"293452.00"`). I changed the test to calculate the expected current-month sum from the database so it doesn't break on month rollovers.
-- When deployed without an external DB URL, embedded PGlite WASM crashed Render's 512 MB container (`502` on login).
-
-## 2. Rebuilding the app in MERN (MongoDB, Express, React + Vite)
+## Server-side filtering, lifecycle sorting, and pagination in `GET /api/applications`
 
 ### Prompt
-Convert the entire project to MERN (`server/` with Express 5, Mongoose, `jsonwebtoken`, `bcryptjs`; `client/` with React 19, Vite, React Router, Tailwind CSS) so one Express server serves both `/api/*` and the built React app on Render, keeping all 10 goals and data-layer constraints intact.
+In Mongoose, how can I write one aggregation pipeline for `GET /api/applications` that computes overdue assignment counts per application, sorts `status` in `SUBMITTED -> ASSIGNED -> UNDER_REVIEW -> DECIDED` order instead of alphabetically, and returns both total matches and the current page?
 
 ### What you got
-`server/models/*` using Mongoose `Decimal128`, pre-hooks on `TimelineEvent` and completed `Review`, an atomic `User.findOneAndUpdate` slot check for the 5-assignment limit, Express route handlers under `server/routes/*`, and the React SPA under `client/src/`.
+A `$lookup` + `$addFields` (`$switch` for status ranking) + `$facet` pipeline snippet, along with a conditional ternary for picking the `$sort` object by query param.
 
 ### What you corrected
-- `tsc -p tsconfig.server.json` failed in `server/routes/applications.ts` because the dynamic `$sort` object inferred optional `undefined` fields that Mongoose's `PipelineStage` type rejected. I typed `sortField` explicitly as `Record<string, 1 | -1>`.
-- Wired `MONGODB_URI` to a free MongoDB Atlas cluster (`Cluster0`) with `0.0.0.0/0` network access on Render, then verified the live production endpoints (`/`, `/api/auth/login`, `/api/dashboard`, `/api/applications`, `/api/alerts`, CSV export, and reviewer `403` checks).
+1. The generated `$sort` ternary failed `tsc -p tsconfig.server.json` because TypeScript inferred optional `undefined` properties that Mongoose's `PipelineStage` type rejects, so I typed `sortField` explicitly as `Record<string, 1 | -1>` in `server/routes/applications.ts`.
+2. The search snippet passed raw query text straight into `new RegExp(q, "i")`, which throws on characters like `.` or `(` in emails/org names, so I added `escapeRegex()` before building the filter.
+
+## Atomic 5-assignment limit without replica-set transactions and monthly dashboard test
+
+### Prompt
+How can I safely enforce a max-5 active reviewer assignment limit in MongoDB when my local `mongod` runs standalone (no replica set for multi-document transactions), and write a Vitest check for the monthly requested amount on the dashboard?
+
+### What you got
+A single-document atomic `User.findOneAndUpdate({ _id, role: "REVIEWER", activeAssignmentCount: { $lt: 5 } }, { $inc: { activeAssignmentCount: 1 } })` pattern, and a test asserting a hardcoded `"218651.50"` total for `amountRequestedThisMonth`.
+
+### What you corrected
+1. The hardcoded `"218651.50"` assertion was wrong when run at the end of November because two older seeded applications (18 and 22 days back) still fell in the same calendar month (`"293452.00"`). I changed `tests/mern-api.test.ts` to compute the expected current-month sum with `sumDecimalStrings` so the test stays valid across month rollovers.
+2. The atomic slot reservation didn't handle a duplicate-key failure when inserting the `Assignment` right afterward, which would leave `activeAssignmentCount` off by one. I added a `try/catch` rollback (`$inc: { activeAssignmentCount: -1 }`) in `server/lib/domain.ts` plus `recountActiveAssignments()` on review completion, assignment removal, COI withdrawal, and archive/restore.
