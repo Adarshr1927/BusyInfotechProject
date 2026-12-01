@@ -1,28 +1,28 @@
 # AI prompts
 
-This project was built with an AI coding assistant (Antigravity / Gemini) working incrementally inside the repository, with every step reviewed, type-checked, and verified by integration tests.
+I used an AI coding assistant during development to scaffold boilerplate, write tests, and speed up the MERN refactor, reviewing and running everything against local MongoDB and Render as I went. Here are the main prompts in order, what came back, and what I had to fix.
 
-## 1. Initial Next.js/Postgres prototype & test corrections
-
-### Prompt
-Build the 10-goal Grant Application Review system with strict server-side RBAC, immutable timeline history, 5-active-assignment limit, COI blocking, bulk round assignment report, CSV export, dashboard metrics, and overdue alert reappearance.
-
-### What you got
-An initial Next.js 15 + Drizzle + `@electric-sql/pglite` implementation with 9 passing tests locally.
-
-### What you corrected
-1. Fixed `tsconfig.json` including `vitest.config.ts` during Render production builds (`NODE_ENV=production` skipped `vitest` in `devDependencies`) by separating `tsconfig.test.json`.
-2. Discovered Render Free Tier (512 MB RAM) returned `502` when initializing embedded `@electric-sql/pglite` WASM without an external `DATABASE_URL`.
-
-## 2. Full migration to MERN (MongoDB, Express, React + Vite, Node.js)
+## 1. Initial scaffold and test assertions
 
 ### Prompt
-Refactor the entire stack to idiomatic MERN (`server/` with Express + Mongoose + MongoDB, `client/` with React + Vite + Tailwind CSS + React Router) served from a single Express process for Render, keeping all 10 goals and Mongoose-level immutability/atomic constraints.
+Build the Grant Application Review app with strict server-side RBAC, append-only timeline history, a 5-active-assignment limit, conflict-of-interest blocking, bulk round assignment reporting, CSV export, a dashboard with an 8-week chart, and overdue alert dismissal/reappearance.
 
 ### What you got
-1. `server/models/*` with Mongoose `Decimal128`, pre-hooks on `TimelineEvent` and completed `Review`, atomic `User.findOneAndUpdate` for the 5-assignment limit, and Express routes under `server/routes/*`.
-2. A TypeScript error in `server/routes/applications.ts` where the conditional `$sort` object inferred optional `undefined` keys incompatible with Mongoose `PipelineStage`.
+The initial Next.js + Drizzle/PGlite implementation along with Vitest tests for the domain rules, dashboard, and alerts.
 
 ### What you corrected
-1. Explicitly typed `const sortField: Record<string, 1 | -1>` in `server/routes/applications.ts` so `tsc -p tsconfig.server.json` compiles cleanly.
-2. Verified all 4 end-to-end integration test suites (`tests/mern-api.test.ts`) against local MongoDB 8.3 and compiled `dist/client` + `dist/server` into a single Render-ready Node service.
+- On Render's free tier, `NODE_ENV=production` skipped `vitest` in `devDependencies`, which broke `next build` because `tsconfig.json` included `vitest.config.ts` and `tests/`. I split test type-checking into a separate config.
+- When testing the monthly total on November 30, the test hardcoded `"218651.50"`, which failed because seeded applications from 18 and 22 days earlier still landed in November (`"293452.00"`). I changed the test to calculate the expected current-month sum from the database so it doesn't break on month rollovers.
+- When deployed without an external DB URL, embedded PGlite WASM crashed Render's 512 MB container (`502` on login).
+
+## 2. Rebuilding the app in MERN (MongoDB, Express, React + Vite)
+
+### Prompt
+Convert the entire project to MERN (`server/` with Express 5, Mongoose, `jsonwebtoken`, `bcryptjs`; `client/` with React 19, Vite, React Router, Tailwind CSS) so one Express server serves both `/api/*` and the built React app on Render, keeping all 10 goals and data-layer constraints intact.
+
+### What you got
+`server/models/*` using Mongoose `Decimal128`, pre-hooks on `TimelineEvent` and completed `Review`, an atomic `User.findOneAndUpdate` slot check for the 5-assignment limit, Express route handlers under `server/routes/*`, and the React SPA under `client/src/`.
+
+### What you corrected
+- `tsc -p tsconfig.server.json` failed in `server/routes/applications.ts` because the dynamic `$sort` object inferred optional `undefined` fields that Mongoose's `PipelineStage` type rejected. I typed `sortField` explicitly as `Record<string, 1 | -1>`.
+- Wired `MONGODB_URI` to a free MongoDB Atlas cluster (`Cluster0`) with `0.0.0.0/0` network access on Render, then verified the live production endpoints (`/`, `/api/auth/login`, `/api/dashboard`, `/api/applications`, `/api/alerts`, CSV export, and reviewer `403` checks).

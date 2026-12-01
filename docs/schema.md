@@ -1,106 +1,98 @@
 # Schema
 
-## Collections, fields, and types (MongoDB / Mongoose)
+Everything is stored in MongoDB using Mongoose schemas under `server/models/`.
+
+## Collections and fields
 
 ### `users` (`User`)
-- `_id` (`ObjectId`)
-- `name` (`String`, required, max 160)
-- `email` (`String`, required, unique, lowercase, max 255)
-- `passwordHash` (`String`, required) — bcrypt hash
-- `role` (`String`, enum `["PROGRAM_OFFICER", "REVIEWER"]`, required)
-- `activeAssignmentCount` (`Number`, default `0`, min `0`) — maintained atomically on assignment/completion/removal/archival
-- `createdAt` (`Date`)
+- `_id`: `ObjectId`
+- `name`: `String` (required, max 160)
+- `email`: `String` (required, unique, lowercased, max 255)
+- `passwordHash`: `String` (required, bcrypt hash)
+- `role`: `String` (`"PROGRAM_OFFICER"` or `"REVIEWER"`)
+- `activeAssignmentCount`: `Number` (default `0`, min `0`)
+- `createdAt`: `Date`
 
 ### `fundingrounds` (`FundingRound`)
-- `_id` (`ObjectId`)
-- `name` (`String`, required, unique, max 120)
-- `description` (`String | null`)
-- `createdAt` (`Date`)
+- `_id`: `ObjectId`
+- `name`: `String` (required, unique, max 120)
+- `description`: `String | null`
+- `createdAt`: `Date`
 
 ### `applications` (`Application`)
-- `_id` (`ObjectId`)
-- `organizationName` (`String`, required, max 200)
-- `contactEmail` (`String`, required, lowercase, max 255)
-- `fundingRoundId` (`ObjectId -> FundingRound`, indexed)
-- `amountRequested` (`Decimal128`, required) — exact IEEE 754 decimal128 currency amount
-- `submissionDate` (`String`, `YYYY-MM-DD`, indexed)
-- `ownerId` (`ObjectId -> User`, indexed)
-- `status` (`String`, enum `["SUBMITTED", "ASSIGNED", "UNDER_REVIEW", "DECIDED"]`, default `"SUBMITTED"`, indexed)
-- `decisionOutcome` (`String | null`, enum `["FUNDED", "DECLINED", null]`)
-- `decisionNotes` (`String | null`)
-- `decidedAt` (`Date | null`)
-- `archivedAt` (`Date | null`, indexed)
-- `createdAt`, `updatedAt` (`Date`)
+- `_id`: `ObjectId`
+- `organizationName`: `String` (required, max 200)
+- `contactEmail`: `String` (required, lowercased, max 255)
+- `fundingRoundId`: `ObjectId` ref `FundingRound` (indexed)
+- `amountRequested`: `Decimal128` (required, exact decimal currency)
+- `submissionDate`: `String` (`YYYY-MM-DD`, indexed)
+- `ownerId`: `ObjectId` ref `User` (indexed)
+- `status`: `String` (`"SUBMITTED"`, `"ASSIGNED"`, `"UNDER_REVIEW"`, or `"DECIDED"`, default `"SUBMITTED"`, indexed)
+- `decisionOutcome`: `String | null` (`"FUNDED"`, `"DECLINED"`, or `null`)
+- `decisionNotes`: `String | null`
+- `decidedAt`: `Date | null`
+- `archivedAt`: `Date | null` (indexed; `null` means active)
+- `createdAt`, `updatedAt`: `Date`
 
 ### `assignments` (`Assignment`)
-- `_id` (`ObjectId`)
-- `applicationId` (`ObjectId -> Application`, required)
-- `reviewerId` (`ObjectId -> User`, required, indexed)
-- `assignedById` (`ObjectId -> User`, required)
-- `dueDate` (`Date`, required, indexed)
-- `reviewStatus` (`String`, enum `["PENDING", "DRAFT", "COMPLETED"]`, default `"PENDING"`)
-- `dismissedAt` (`Date | null`)
-- `dismissedForDueDate` (`Date | null`) — exact `dueDate` snapshot when alert was dismissed
-- `createdAt`, `updatedAt` (`Date`)
-- Unique compound index: `{ applicationId: 1, reviewerId: 1 }`
+- `_id`: `ObjectId`
+- `applicationId`: `ObjectId` ref `Application`
+- `reviewerId`: `ObjectId` ref `User` (indexed)
+- `assignedById`: `ObjectId` ref `User`
+- `dueDate`: `Date` (indexed)
+- `reviewStatus`: `String` (`"PENDING"`, `"DRAFT"`, or `"COMPLETED"`, default `"PENDING"`)
+- `dismissedAt`: `Date | null`
+- `dismissedForDueDate`: `Date | null`
+- `createdAt`, `updatedAt`: `Date`
+- Unique index on `{ applicationId: 1, reviewerId: 1 }`.
 
 ### `reviews` (`Review`)
-- `_id` (`ObjectId`)
-- `applicationId` (`ObjectId -> Application`, required)
-- `reviewerId` (`ObjectId -> User`, required)
-- `impactScore` (`Number`, integer `1..5`)
-- `feasibilityScore` (`Number`, integer `1..5`)
-- `budgetJustificationScore` (`Number`, integer `1..5`)
-- `comments` (`String`, default `""`)
-- `status` (`String`, enum `["DRAFT", "COMPLETED"]`, default `"DRAFT"`)
-- `completedAt` (`Date | null`)
-- `createdAt`, `updatedAt` (`Date`)
-- Unique compound index: `{ applicationId: 1, reviewerId: 1 }`
+- `_id`: `ObjectId`
+- `applicationId`: `ObjectId` ref `Application`
+- `reviewerId`: `ObjectId` ref `User`
+- `impactScore`: `Number` (integer `1..5`)
+- `feasibilityScore`: `Number` (integer `1..5`)
+- `budgetJustificationScore`: `Number` (integer `1..5`)
+- `comments`: `String` (default `""`)
+- `status`: `String` (`"DRAFT"` or `"COMPLETED"`, default `"DRAFT"`)
+- `completedAt`: `Date | null`
+- `createdAt`, `updatedAt`: `Date`
+- Unique index on `{ applicationId: 1, reviewerId: 1 }`.
 
 ### `conflictofinterests` (`ConflictOfInterest`)
-- `_id` (`ObjectId`)
-- `applicationId` (`ObjectId -> Application`, required)
-- `reviewerId` (`ObjectId -> User`, required)
-- `reason` (`String`, required, trimmed non-empty)
-- `createdAt` (`Date`)
-- Unique compound index: `{ applicationId: 1, reviewerId: 1 }`
+- `_id`: `ObjectId`
+- `applicationId`: `ObjectId` ref `Application`
+- `reviewerId`: `ObjectId` ref `User`
+- `reason`: `String` (required, trimmed non-empty)
+- `createdAt`: `Date`
+- Unique index on `{ applicationId: 1, reviewerId: 1 }`.
 
 ### `timelineevents` (`TimelineEvent`)
-- `_id` (`ObjectId`)
-- `applicationId` (`ObjectId -> Application`, required, indexed)
-- `actorId` (`ObjectId -> User`, required)
-- `eventType` (`String`, enum of 11 lifecycle/audit event types)
-- `oldStatus`, `newStatus` (`String | null`)
-- `targetUserId` (`ObjectId -> User | null`)
-- `comment` (`String | null`)
-- `metadata` (`Mixed | null`)
-- `createdAt` (`Date`)
+- `_id`: `ObjectId`
+- `applicationId`: `ObjectId` ref `Application` (indexed)
+- `actorId`: `ObjectId` ref `User`
+- `eventType`: `String` (one of 11 event types such as `APPLICATION_CREATED`, `STATUS_CHANGED`, `REVIEWER_ASSIGNED`, `COMMENT_ADDED`, etc.)
+- `oldStatus`, `newStatus`: `String | null`
+- `targetUserId`: `ObjectId` ref `User | null`
+- `comment`: `String | null`
+- `metadata`: `Mixed | null`
+- `createdAt`: `Date`
 
-## Relationships: one-to-many vs. many-to-many
-- **One-to-many:**
-  - `FundingRound (1) -> (N) Application`
-  - `User (1) -> (N) Application` (`ownerId`)
-  - `Application (1) -> (N) TimelineEvent`
-- **Many-to-many (modeled as separate collections to avoid unbounded document growth and support cross-app queries):**
-  - `Application (N) <-> (N) User (reviewers)` via **`assignments`**, **`reviews`**, and **`conflictofinterests`**.
+## One-to-many vs. many-to-many
+- **One-to-many:** `FundingRound -> Application`, `User (owner) -> Application`, and `Application -> TimelineEvent`.
+- **Many-to-many:** `Application <-> User (reviewer)` shows up in three separate collections: `assignments`, `reviews`, and `conflictofinterests`. I kept them as top-level collections instead of embedding arrays inside `Application` so documents don't grow unboundedly and querying "all applications assigned to reviewer X" or "all overdue alerts across rounds" stays straightforward.
 
-## Database/ODM vs. application-level constraints
-- **Enforced in MongoDB + Mongoose schema/middleware:**
-  - Unique indexes on `users.email`, `fundingrounds.name`, and `(applicationId, reviewerId)` on `assignments`, `reviews`, and `conflictofinterests`.
-  - Type/range validators (`Decimal128`, integer scores `1..5`, enum roles & statuses, `YYYY-MM-DD` date format).
-  - Immutability pre-hooks (`pre("updateOne" | "findOneAndUpdate" | "deleteOne" | ...)` and `pre("save")`) rejecting edits/deletes on `TimelineEvent` and on `Review` once `status === "COMPLETED"`.
-  - Single-document atomic slot reservation via `User.findOneAndUpdate({ activeAssignmentCount: { $lt: 5 } }, { $inc: { activeAssignmentCount: 1 } })`.
-- **Enforced in Express route/domain code:**
-  - RBAC isolation (`PROGRAM_OFFICER` vs `REVIEWER` seeing only assigned applications).
-  - Status lifecycle state machine (`SUBMITTED -> ASSIGNED -> UNDER_REVIEW -> DECIDED`) and `>= 3` completed reviews requirement.
-  - Conflict-of-interest check before assignment and automatic incomplete-assignment withdrawal when declaring a COI.
+## Database/ODM vs. application code constraints
+- **In MongoDB and Mongoose schemas/hooks:** Unique indexes (`users.email`, `fundingrounds.name`, and `(applicationId, reviewerId)` on `assignments`, `reviews`, and `conflictofinterests`), value ranges (`1..5` integers, enums, `Decimal128`), and immutability pre-hooks that throw on any `update`/`delete`/resave of `TimelineEvent` or a `COMPLETED` `Review`. Also the atomic `activeAssignmentCount < 5` check in `User.findOneAndUpdate`.
+- **In Express route/domain code:** Role permissions (`PROGRAM_OFFICER` vs `REVIEWER`), the forward-only status state machine, the 3-completed-review check before `DECIDED`, and checking `ConflictOfInterest` before assigning a reviewer (plus withdrawing an incomplete assignment if a reviewer declares a conflict).
+- Single-collection uniqueness, type bounds, and append-only rules belong closest to the data layer so a stray query can't corrupt them. Multi-collection workflow rules live in `server/lib/domain.ts` where it's easy to return specific error messages to the UI.
 
-## Deliberate denormalisations
-- **`User.activeAssignmentCount`:** Stored on `users` so the 5-assignment limit is enforced with a single atomic `findOneAndUpdate` query (works identically on both standalone local MongoDB and MongoDB Atlas replica sets without requiring multi-document transactions). Reconciled via `recountActiveAssignments()` on review completion, assignment removal, COI withdrawal, and archive/restore.
-- **`Assignment.reviewStatus`:** Mirrored from `Review.status` (`PENDING` / `DRAFT` / `COMPLETED`) so overdue alert and dashboard queries run directly on `assignments` without cross-collection `$lookup` joins.
-- **`Assignment.dismissedForDueDate`:** Snapshot of `dueDate` at dismissal time so dismissed overdue alerts reappear automatically when `dueDate` changes and passes again.
+## What I deliberately denormalised
+- **`User.activeAssignmentCount`:** Kept directly on the user document so reserving a reviewer slot can be done with a single atomic `findOneAndUpdate` (`activeAssignmentCount: { $lt: 5 }`). That works identically on standalone local `mongod` and on Atlas without needing multi-document transactions, and `recountActiveAssignments()` recalculates it whenever a review is completed, an assignment is removed, a conflict is declared, or an application is archived/restored.
+- **`Assignment.reviewStatus`:** Copied from `Review.status` (`PENDING`, `DRAFT`, `COMPLETED`) so overdue alerts and dashboard queries can filter `assignments` directly without joining `reviews`.
+- **`Assignment.dismissedForDueDate`:** Stores the exact `dueDate` that was dismissed. If a program officer pushes the due date out and that new date later passes before the review is done, comparing `dismissedForDueDate` against `dueDate` brings the alert right back.
 
 ## What would break first at 100x the data
-- **Regex search (`new RegExp(q, "i")`) on `organizationName` and `contactEmail`:** Unanchored case-insensitive regex scans collections instead of using an index; at 100x scale this should be replaced with MongoDB Atlas Search or a normalized lowercase prefix/text index.
-- **`Application.aggregate` `$lookup` on every list page:** Joining all `assignments` and `reviews` per application across tens of thousands of documents would slow pagination; pre-filtering before `$lookup` and storing summary counts (`completedReviewsCount`, `assignedCount`) on `applications` would keep queries fast.
-- **Synchronous bulk assignment loop:** Running sequential `assignReviewer` awaits inside one HTTP request for thousands of pairs would hit request timeouts and should move to a queued background worker.
+- **Regex search in `GET /api/applications`:** `new RegExp(q, "i")` across `organizationName` and `contactEmail` can't use a standard B-tree index cleanly when matching substrings. At ~20,000+ applications it would need Atlas Search or normalized prefix/text indexing.
+- **Aggregation `$lookup` on every list page:** Right now `GET /api/applications` looks up `assignments` and `reviews` for matching applications before paginating. With 100x the rows, moving `completedReviewsCount` and `assignedCount` onto `applications` as cached counters (and filtering/paginating before `$lookup`) would be much faster.
+- **Bulk assign inside one HTTP request:** Looping sequentially over `applications x reviewers` inside `POST /api/rounds/:id/bulk-assign` works fine for a couple hundred apps in a round, but at 100x scale it would hit Render's HTTP request timeout and need a background job queue.

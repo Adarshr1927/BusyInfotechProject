@@ -1,26 +1,25 @@
 # Architecture
 
-## Moving pieces and how they communicate
-- **React SPA (`client/src/`):** Built with React 19, Vite, React Router (`react-router-dom`), and Tailwind CSS v4. Renders `/login`, `/` (Dashboard), `/applications`, `/applications/:id`, `/bulk`, and `/alerts`. Communicates with the Express API over same-origin `/api/**` JSON/CSV endpoints using `credentials: "include"` (`HttpOnly` JWT cookies).
-- **Express API & Static Server (`server/`):** Express 5 + TypeScript (`server/app.ts`, `server/routes/**`, `server/lib/**`). Enforces authentication and role-based access control (`requireAuth`), validates payloads with Zod, executes workflow invariants in `server/lib/domain.ts`, and in production serves the compiled Vite bundle (`dist/client/`) with SPA fallback routing from the same Node process.
-- **MongoDB (`server/db.ts`, `server/models/**`):** Stores `users`, `fundingrounds`, `applications`, `assignments`, `reviews`, `conflictofinterests`, and `timelineevents` via Mongoose. Connects to `MONGODB_URI` (MongoDB Atlas in production, or local `mongodb://127.0.0.1:27017/grant_review` in development).
+## What the moving pieces are, and how they talk to each other
+There are three parts to the app:
+
+- **React frontend (`client/src/`):** A single-page app built with React 19, Vite, React Router, and Tailwind CSS. It handles the login screen, dashboard, applications list, application detail/scoring/timeline view, bulk assignment page, and overdue alerts page. Every request to the backend goes to same-origin `/api/*` routes with `credentials: "include"` so the browser sends the session cookie automatically.
+- **Express API server (`server/`):** Express 5 with TypeScript. It verifies the JWT cookie on protected routes, enforces whether the caller is a program officer or a reviewer, validates request bodies with Zod, and runs all workflow checks in `server/lib/domain.ts`. In production, the same Express server also serves the compiled Vite bundle from `dist/client/` and falls back to `index.html` for client-side routes.
+- **MongoDB (`server/db.ts`, `server/models/`):** Stores seven Mongoose collections (`users`, `fundingrounds`, `applications`, `assignments`, `reviews`, `conflictofinterests`, `timelineevents`). Locally it connects to `mongodb://127.0.0.1:27017/grant_review`; in production it connects to MongoDB Atlas through `MONGODB_URI`.
 
 ## Where each piece runs
-- **Express Backend + Built React Frontend:** Deployed together as a single Node.js Web Service on Render (`npm run build && npm run start`). In local development (`npm run dev`), Vite runs on `:5173` proxying `/api/*` to Express on `:4000`.
-- **Database:** MongoDB Atlas Free M0 cluster in production (`MONGODB_URI` environment variable), or local MongoDB 8.x during development and Vitest integration testing.
+- Both the Express backend and the built React frontend run inside one free-tier Node web service on Render (`npm run build` followed by `npm run start`). Serving them from one origin avoids CORS headaches and cross-site cookie issues. During local development (`npm run dev`), Vite runs on port 5173 and proxies `/api` requests to Express on port 4000.
+- The database runs on a free MongoDB Atlas M0 cluster in production (and local MongoDB 8.x for development and tests).
 
-## Representative request path end to end: Bulk assigning reviewers to a funding round
-1. **Client:** A Program Officer selects a funding round, checks reviewers, sets a due date on `/bulk`, and submits `POST /api/rounds/:id/bulk-assign`.
-2. **Auth & RBAC middleware:** `requireAuth(["PROGRAM_OFFICER"])` reads the `grant_session` HttpOnly cookie, verifies the HS256 JWT via `jsonwebtoken`, confirms the user in MongoDB, and rejects `REVIEWER` callers with `403 Forbidden`.
-3. **Domain logic per `(application, reviewer)` pair:** The route fetches non-archived applications in the round and runs `assignReviewer()` for each pair:
-   - Verifies the application is not archived or `DECIDED`.
-   - Checks `ConflictOfInterest` (`409` if declared) and existing `Assignment` (`409` if already assigned).
-   - Atomically reserves one active slot on the reviewer document using `User.findOneAndUpdate({ _id, role: "REVIEWER", activeAssignmentCount: { $lt: 5 } }, { $inc: { activeAssignmentCount: 1 } })` (rejects with `409` if already at 5).
-   - Inserts `Assignment` (rolling back `activeAssignmentCount` if a unique-index race occurs), inserts an append-only `REVIEWER_ASSIGNED` `TimelineEvent`, and transitions `SUBMITTED -> ASSIGNED` + logs `STATUS_CHANGED` if needed.
-   - Any `AppError` is caught per pair and recorded as `REFUSED` with its exact reason while remaining pairs proceed.
-4. **Response:** Returns HTTP `200` with `{ round, totalAttempts, succeededCount, refusedCount, results }` rendered as the per-assignment report table in React.
+## Request path for one representative user action end to end: Bulk assigning reviewers
+1. On `/bulk`, a program officer picks a funding round, checks one or more reviewers, sets a review due date, and clicks **Run Bulk Assignment**, which fires `POST /api/rounds/:id/bulk-assign`.
+2. Express runs `requireAuth(["PROGRAM_OFFICER"])` (`server/lib/http.ts`), pulls the `grant_session` HttpOnly cookie, verifies the JWT with `jsonwebtoken`, confirms the user still exists in MongoDB, and rejects any reviewer account with `403`.
+3. The handler in `server/routes/rounds.ts` validates the body with Zod, loads all non-archived applications in that funding round, and loops over every `(application, reviewer)` pair calling `assignReviewer()` in `server/lib/domain.ts`.
+4. For each pair, `assignReviewer()` checks that the application isn't archived or already `DECIDED`, checks `conflictofinterests` (`409` if a conflict exists), checks `assignments` (`409` if already assigned), and atomically reserves a workload slot with `User.findOneAndUpdate({ _id: reviewerId, role: "REVIEWER", activeAssignmentCount: { $lt: 5 } }, { $inc: { activeAssignmentCount: 1 } })`.
+5. If a slot is reserved, it inserts the `Assignment`, writes a `REVIEWER_ASSIGNED` entry into `timelineevents`, and if the application was still `SUBMITTED`, advances it to `ASSIGNED` and logs a `STATUS_CHANGED` event. If any check throws an `AppError`, that pair is recorded as `REFUSED` with the specific reason and the loop keeps going for the remaining pairs.
+6. Express returns `{ round, totalAttempts, succeededCount, refusedCount, results }`, and the React page renders the per-assignment success/refusal table.
 
-## What was decided *not* to build, and why
-- **Applicant-facing public submission portal:** Excluded to keep the scope focused on internal Program Officer and Reviewer workflows across all 10 required goals.
-- **Background email job queue:** Excluded because in-app overdue alerts with badge counts and dismissal-reset tracking directly satisfy Goal 10 without external SMTP infrastructure.
-- **Custom per-round scoring rubrics:** Excluded because Goal 3 explicitly specifies three fixed criteria (Impact, Feasibility, Budget Justification) scored 1–5.
+## What I decided not to build, and why
+- **An applicant-facing submission portal:** Left out so I could spend the time getting all 10 internal workflow goals, permissions, and edge cases solid.
+- **Email notifications on assignment or decision:** Left out because Goal 10 is already covered by in-app overdue alerts with the navigation badge and dismissal/reappearance logic, without needing SMTP credentials or a background mailer.
+- **Custom scoring rubrics per round:** Left out because Goal 3 specifically calls for the three fixed criteria (Impact, Feasibility, Budget Justification) scored 1–5, which also keeps the round CSV export uniform.

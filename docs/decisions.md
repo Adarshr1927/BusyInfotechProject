@@ -1,35 +1,33 @@
 # Decisions
 
-Log of architectural and product decisions made while building the Grant Application Review system.
-
 ## Decision 1 — Full MERN stack (MongoDB, Express, React + Vite, Node.js)
 
-- **Chose:** Dedicated Express 5 + Mongoose REST API (`server/`) paired with a React 19 + Vite + React Router SPA (`client/`), bundled into a single Render Web Service (`dist/server` serving `dist/client` + `/api/*`).
-- **Rejected:** Deploying two separate Render services (static site + API) with cross-origin cookies, or keeping a framework I had less day-to-day mastery over.
-- **Why:** Serving the compiled React bundle from Express keeps everything on one origin (zero CORS or third-party cookie issues with `HttpOnly` JWTs) while keeping the codebase 100% idiomatic MERN.
-- **Later reversed:** I initially scaffolded the project in **Next.js 15 + Drizzle ORM + PostgreSQL (`@electric-sql/pglite`)** because a single Next.js app looked quick to deploy. After hitting embedded PGlite memory limits on Render's 512 MB Free tier (`502` on login) and recognizing my core stack expertise is **MERN (MongoDB, Express, React, Node.js)**, I migrated the entire application to Express + Mongoose + MongoDB + React + Vite so I can explain and maintain every layer with full confidence.
+- **Chose:** An Express 5 + Mongoose backend (`server/`) and a React 19 + Vite + React Router SPA (`client/`), built together and served from one Render Node web service (`dist/server` serving `dist/client` and `/api/*`).
+- **Rejected:** Hosting React and Express as two separate Render services with cross-origin cookies, or sticking with an unfamiliar stack just to avoid rewriting.
+- **Why:** Serving the built React files from the same Express process avoids CORS and third-party cookie problems with `HttpOnly` JWTs while keeping the codebase cleanly separated into `client/` and `server/`.
+- **Later reversed:** I originally started with **Next.js 15 + Drizzle ORM + PostgreSQL (`@electric-sql/pglite`)** because putting UI and API routes in one Next.js folder seemed faster at first. Once the embedded PGlite WASM runtime started crashing Render's 512 MB free tier (`502` on login) and I thought about having to defend every line of Drizzle/Next internals on a call, I reversed course and rebuilt the app in **MERN** — the stack I'm actually fluent in.
 
-## Decision 2 — MongoDB `Decimal128` + `BigInt` cent summation for grant amounts
+## Decision 2 — `Decimal128` plus integer-cent math for grant amounts
 
-- **Chose:** Store `amountRequested` as `mongoose.Schema.Types.Decimal128` and aggregate monthly/round/status totals using exact `BigInt` integer-cent arithmetic (`sumDecimalStrings`).
-- **Rejected:** JavaScript IEEE 754 floating-point `Number` fields.
-- **Why:** Goal 2 requires exact decimal amounts. `Decimal128` preserves exact precision in MongoDB, and converting `"48500.50"` into `BigInt` cents prevents `0.1 + 0.2` rounding drift in dashboard totals.
+- **Chose:** Store `amountRequested` in MongoDB as `Decimal128` and sum amounts on the server using `BigInt` cents (`sumDecimalStrings` in `server/lib/domain.ts`).
+- **Rejected:** Plain JavaScript `Number` fields.
+- **Why:** Goal 2 asks for exact decimal amounts. Plain floats introduce rounding noise when summing across rounds or monthly totals, whereas `Decimal128` keeps exact decimal strings and `BigInt` cent arithmetic adds them without drift.
 
-## Decision 3 — Atomic `activeAssignmentCount` guard instead of multi-document MongoDB transactions
+## Decision 3 — Atomic `activeAssignmentCount` counter instead of MongoDB multi-document transactions
 
-- **Chose:** Maintain `activeAssignmentCount` on `User` and reserve a slot atomically with `User.findOneAndUpdate({ _id, role: "REVIEWER", activeAssignmentCount: { $lt: 5 } }, { $inc: { activeAssignmentCount: 1 } })` (with rollback on duplicate assignment key and `recountActiveAssignments()` reconciliation on completion/removal/archive).
-- **Rejected:** Wrapping every assignment in a MongoDB `session.startTransaction()` multi-document transaction.
-- **Why:** Standalone local `mongod` instances do not run as a replica set and reject multi-document transactions, whereas single-document conditional `findOneAndUpdate` is atomic on **both** standalone local MongoDB and MongoDB Atlas replica sets.
+- **Chose:** Track `activeAssignmentCount` on the reviewer's `User` document and reserve slots atomically with `User.findOneAndUpdate({ _id, role: "REVIEWER", activeAssignmentCount: { $lt: 5 } }, { $inc: { activeAssignmentCount: 1 } })`, rolling back if the assignment insert hits a duplicate key and recalculating via `recountActiveAssignments()` on completion, removal, COI withdrawal, or archiving.
+- **Rejected:** Wrapping assignments in `session.startTransaction()`.
+- **Why:** A standalone local `mongod` isn't a replica set, so multi-document transactions fail locally even though they work on Atlas. A single-document conditional `findOneAndUpdate` is atomic on both standalone local MongoDB and Atlas, so the 5-assignment limit holds under concurrent requests everywhere.
 
-## Decision 4 — Scoped `/api/users` access control for filter dropdowns
+## Decision 4 — Scoped `/api/users` access for reviewer filters
 
-- **Chose:** Restrict `/api/users` exclusively to `PROGRAM_OFFICER` initially, rejecting all `REVIEWER` requests with `403 Forbidden`.
-- **Rejected:** Exposing the full user directory (including reviewer workloads and emails) to reviewers.
-- **Why:** Reviewers should not see other reviewers' assignment counts or emails.
-- **Later reversed:** Reviewers also need the list of Program Officers to populate the "Owning Program Officer" filter dropdown on `/applications` (Goal 6). `/api/users` now allows `REVIEWER` callers **only** when `?role=PROGRAM_OFFICER` is requested (returning `{ id, name, role }` only), while `?role=REVIEWER` and unfiltered requests remain `403 Forbidden`.
+- **Chose:** Lock `/api/users` strictly to `PROGRAM_OFFICER` accounts so reviewers get `403` on it.
+- **Rejected:** Exposing the full user directory (including other reviewers' emails and active assignment counts) to reviewers.
+- **Why:** Reviewers shouldn't see other reviewers' workloads.
+- **Later reversed:** When wiring up the `/applications` filter bar for Goal 6, reviewers also need the list of program officers to populate the "Owning Program Officer" dropdown. I updated `server/routes/users.ts` to allow `REVIEWER` callers **only** when `?role=PROGRAM_OFFICER` is passed (returning just `id`, `name`, and `role`), while `?role=REVIEWER` and unfiltered requests still return `403`.
 
-## Decision 5 — Mongoose immutability pre-hooks + `dismissedForDueDate` snapshot
+## Decision 5 — Mongoose immutability hooks and `dismissedForDueDate`
 
-- **Chose:** Enforce append-only `TimelineEvent` and locked `COMPLETED` `Review` records with Mongoose pre-query and pre-save hooks in addition to omitting update/delete endpoints; track overdue alert dismissals via `dismissedForDueDate` on `Assignment`.
-- **Rejected:** Route-only validation without ODM hooks, or a plain boolean `alertDismissed` flag.
-- **Why:** Pre-hooks block accidental mutations anywhere in server code, and `dismissedForDueDate` ensures dismissed alerts automatically return whenever `dueDate` is later changed and passes again before completion.
+- **Chose:** Block updates/deletes on `TimelineEvent` and on `COMPLETED` `Review` documents with Mongoose pre-hooks in addition to leaving out edit/delete routes; track overdue alert dismissals with a `dismissedForDueDate` timestamp on `Assignment`.
+- **Rejected:** Route-only checks, or a simple `alertDismissed: true/false` boolean.
+- **Why:** Pre-hooks prevent accidental edits from anywhere in the server code. And a plain boolean breaks Goal 10 when a due date gets pushed back and later expires again; comparing `dismissedForDueDate` against `dueDate` (and clearing it on due-date edits) makes the alert come back automatically when the new due date passes.
