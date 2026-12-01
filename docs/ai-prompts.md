@@ -1,6 +1,6 @@
 # AI prompts
 
-I wrote the MERN codebase myself and used AI selectively when I wanted a quick second pair of eyes on a couple of specific backend and testing problems.
+Used AI selectively when I wanted a quick second pair of eyes on a couple of specific backend and testing problems.
 
 ## Server-side filtering, lifecycle sorting, and pagination in `GET /api/applications`
 
