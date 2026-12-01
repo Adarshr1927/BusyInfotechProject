@@ -3,7 +3,7 @@
 ## Links
 
 - **GitHub repository:** https://github.com/Adarshr1927/BusyInfotechProject
-- **Live application:** https://busyinfotechproject.onrender.com
+- **Live application:** https://busyinfotechproject-main.onrender.com
 
 ## Notes for the reviewer
 
